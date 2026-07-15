@@ -8,6 +8,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useTheme, spacing, radius } from "@/src/theme";
 import { Text, Card, Button, Input, ScreenHeader, Chip, Screen, useToast, LikertSlider } from "@/src/components/ui";
 import { usePersistent, KEYS, Settings, DEFAULT_SETTINGS } from "@/src/store";
+import { requestNotificationPermission, fireLocalNotification } from "@/src/hooks/use-reminders";
 
 export default function SettingsScreen() {
   const { colors, mode, setMode, isDark, fontScale, setFontScale } = useTheme();
@@ -109,13 +110,39 @@ export default function SettingsScreen() {
           {/* Notifications */}
           <Card padding="lg">
             <Text variant="heading" weight="semibold">Reminders</Text>
-            <Text variant="caption" color={colors.muted} style={{ marginTop: 2, marginBottom: spacing.md }}>Gentle nudges when you visit the app.</Text>
+            <Text variant="caption" color={colors.muted} style={{ marginTop: 2, marginBottom: spacing.md }}>
+              Gentle browser notifications throughout the day. Keep this tab open to receive them.
+            </Text>
+            <View style={{ flexDirection: "row", gap: spacing.sm, marginBottom: spacing.md, flexWrap: "wrap" }}>
+              <Button
+                title="Enable notifications"
+                size="sm"
+                variant="secondary"
+                onPress={async () => {
+                  const res = await requestNotificationPermission();
+                  toast.show(res === "granted" ? "Notifications enabled ✿" : res === "denied" ? "Blocked in browser settings" : "Not available here");
+                }}
+                testID="settings-notif-enable-button"
+              />
+              <Button
+                title="Send test notification"
+                size="sm"
+                variant="ghost"
+                onPress={async () => {
+                  const res = await requestNotificationPermission();
+                  if (res !== "granted") return toast.show("Enable notifications first");
+                  fireLocalNotification("✿ Sravs, this is a gentle test", "Your reminders are working. Take care of yourself today.");
+                  toast.show("Sent — check your desktop");
+                }}
+                testID="settings-notif-test-button"
+              />
+            </View>
             {[
-              { key: "notifyWater", label: "Drink water" },
-              { key: "notifySleep", label: "Sleep on time" },
-              { key: "notifyJournal", label: "Journal" },
-              { key: "notifyRead", label: "Read" },
-              { key: "notifyHabits", label: "Habits" },
+              { key: "notifyWater", label: "Drink water (10, 13, 16, 19)" },
+              { key: "notifySleep", label: "Wind down (22:00)" },
+              { key: "notifyJournal", label: "Journal (21:00)" },
+              { key: "notifyRead", label: "Read (20:00)" },
+              { key: "notifyHabits", label: "Habits check-in (09:00)" },
             ].map((it) => (
               <Pressable
                 key={it.key}
@@ -155,7 +182,7 @@ export default function SettingsScreen() {
             </View>
           </Card>
 
-          <Text variant="caption" color={colors.muted} center>SravsOS · Made with softness ✿</Text>
+          <Text variant="caption" color={colors.muted} center>Sravs · Made with softness ✿</Text>
         </ScrollView>
       </SafeAreaView>
     </Screen>

@@ -68,6 +68,68 @@ export default function AnalyticsScreen() {
   const readingGoal = settings.readingGoalYear || 12;
   const finishedYear = books.filter((b) => b.status === "finished" && b.finishedAt?.startsWith(String(new Date().getFullYear()))).length;
 
+  // Mood calendar heatmap: last 12 weeks (columns) x 7 days (rows).
+  // Anchor to the most recent Sunday so the current week always sits on the far right.
+  const heatmap = useMemo(() => {
+    const cols: { date: string; value: number | null }[][] = [];
+    const anchor = new Date();
+    anchor.setHours(0, 0, 0, 0);
+    // roll to Saturday of this week so heatmap column ends at week end
+    const daysToSat = 6 - anchor.getDay();
+    anchor.setDate(anchor.getDate() + daysToSat);
+    const moodByDate = new Map(mood.map((m) => [m.date, m.mood] as const));
+    for (let w = 11; w >= 0; w--) {
+      const col: { date: string; value: number | null }[] = [];
+      for (let d = 0; d < 7; d++) {
+        const dt = new Date(anchor);
+        dt.setDate(anchor.getDate() - w * 7 - (6 - d));
+        const iso = dt.toISOString().slice(0, 10);
+        col.push({ date: iso, value: moodByDate.get(iso) ?? null });
+      }
+      cols.push(col);
+    }
+    return cols;
+  }, [mood]);
+
+  const moodShade = (v: number | null) => {
+    if (v == null) return colors.surfaceTertiary;
+    if (v <= 1) return "#D49D9B";
+    if (v === 2) return "#E3CDA4";
+    if (v === 3) return "#D0CEE3";
+    if (v === 4) return "#A8BFA9";
+    return "#6D8C72";
+  };
+
+  // Monthly comparison: current month vs previous month averages
+  const monthlyCompare = useMemo(() => {
+    const now = new Date();
+    const curMonth = now.getMonth();
+    const curYear = now.getFullYear();
+    const prev = new Date(curYear, curMonth - 1, 1);
+    const prevMonth = prev.getMonth();
+    const prevYear = prev.getFullYear();
+    const inMonth = (iso: string, m: number, y: number) => {
+      const d = new Date(iso);
+      return d.getMonth() === m && d.getFullYear() === y;
+    };
+    const avg = (arr: number[]) => (arr.length ? arr.reduce((a, b) => a + b, 0) / arr.length : 0);
+    const curr = mood.filter((e) => inMonth(e.date, curMonth, curYear));
+    const prevArr = mood.filter((e) => inMonth(e.date, prevMonth, prevYear));
+    return {
+      mood: { curr: avg(curr.map((e) => e.mood)), prev: avg(prevArr.map((e) => e.mood)), max: 5 },
+      energy: { curr: avg(curr.map((e) => e.energy)), prev: avg(prevArr.map((e) => e.energy)), max: 5 },
+      stress: { curr: avg(curr.map((e) => e.stress)), prev: avg(prevArr.map((e) => e.stress)), max: 5 },
+      sleep: { curr: avg(curr.map((e) => e.sleep)), prev: avg(prevArr.map((e) => e.sleep)), max: 10 },
+      water: { curr: avg(curr.map((e) => e.water)), prev: avg(prevArr.map((e) => e.water)), max: 10 },
+    };
+  }, [mood]);
+
+  const monthNames = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+  const nowD = new Date();
+  const prevD = new Date(nowD.getFullYear(), nowD.getMonth() - 1, 1);
+  const currLabel = monthNames[nowD.getMonth()];
+  const prevLabel = monthNames[prevD.getMonth()];
+
   return (
     <Screen>
       <SafeAreaView edges={["top"]} style={{ flex: 1 }}>
@@ -107,6 +169,88 @@ export default function AnalyticsScreen() {
             <Text variant="heading" weight="semibold">Mood — last 7 days</Text>
             <View style={{ marginTop: spacing.md }}>
               <BarChart data={week.map((w) => w.mood)} labels={week.map((w) => w.label)} color={colors.brandPrimary} />
+            </View>
+          </Card>
+
+          {/* Mood calendar heatmap — 12 weeks x 7 days */}
+          <Card padding="lg">
+            <Text variant="heading" weight="semibold">Mood calendar</Text>
+            <Text variant="caption" color={colors.muted} style={{ marginTop: 2 }}>Last 12 weeks · each square is a day</Text>
+            <View style={{ flexDirection: "row", gap: 4, marginTop: spacing.md }}>
+              {/* row labels */}
+              <View style={{ justifyContent: "space-between", paddingVertical: 2 }}>
+                {["S","M","T","W","T","F","S"].map((l, i) => (
+                  <Text key={i} variant="caption" color={colors.muted} style={{ fontSize: 10, height: 14 }}>{l}</Text>
+                ))}
+              </View>
+              <View style={{ flex: 1, flexDirection: "row", gap: 4 }}>
+                {heatmap.map((col, ci) => (
+                  <View key={ci} style={{ flex: 1, gap: 4 }}>
+                    {col.map((cell) => (
+                      <View
+                        key={cell.date}
+                        testID={`analytics-heatmap-${cell.date}`}
+                        style={{
+                          aspectRatio: 1,
+                          borderRadius: 3,
+                          backgroundColor: moodShade(cell.value),
+                        }}
+                      />
+                    ))}
+                  </View>
+                ))}
+              </View>
+            </View>
+            <View style={{ flexDirection: "row", gap: spacing.sm, marginTop: spacing.md, alignItems: "center", justifyContent: "flex-end" }}>
+              <Text variant="caption" color={colors.muted}>less</Text>
+              {[null, 1, 2, 3, 4, 5].map((v, i) => (
+                <View key={i} style={{ width: 12, height: 12, borderRadius: 3, backgroundColor: moodShade(v) }} />
+              ))}
+              <Text variant="caption" color={colors.muted}>more</Text>
+            </View>
+          </Card>
+
+          {/* Monthly comparison — current vs previous */}
+          <Card padding="lg">
+            <Text variant="heading" weight="semibold">Monthly comparison</Text>
+            <Text variant="caption" color={colors.muted} style={{ marginTop: 2 }}>{prevLabel} → {currLabel}</Text>
+            <View style={{ gap: spacing.md, marginTop: spacing.md }}>
+              {([
+                { key: "mood", label: "Mood", color: colors.brandPrimary },
+                { key: "energy", label: "Energy", color: colors.warning },
+                { key: "stress", label: "Stress", color: colors.error },
+                { key: "sleep", label: "Sleep (h)", color: colors.brandTertiary },
+                { key: "water", label: "Water", color: colors.info },
+              ] as const).map((row) => {
+                const stat = (monthlyCompare as any)[row.key] as { curr: number; prev: number; max: number };
+                const currPct = Math.min(1, stat.curr / stat.max);
+                const prevPct = Math.min(1, stat.prev / stat.max);
+                const delta = stat.curr - stat.prev;
+                return (
+                  <View key={row.key}>
+                    <View style={{ flexDirection: "row", justifyContent: "space-between", marginBottom: 4 }}>
+                      <Text variant="label" weight="semibold">{row.label}</Text>
+                      <Text variant="caption" color={delta >= 0 ? colors.brandPrimary : colors.muted}>
+                        {stat.prev.toFixed(1)} → {stat.curr.toFixed(1)} {delta === 0 ? "" : delta > 0 ? "↑" : "↓"}
+                      </Text>
+                    </View>
+                    <View style={{ gap: 4 }}>
+                      <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
+                        <Text variant="caption" color={colors.muted} style={{ width: 32 }}>{prevLabel}</Text>
+                        <View style={{ flex: 1, height: 8, backgroundColor: colors.surfaceTertiary, borderRadius: 4, overflow: "hidden" }}>
+                          <View style={{ height: "100%", backgroundColor: row.color, opacity: 0.4, width: `${prevPct * 100}%` }} />
+                        </View>
+                      </View>
+                      <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
+                        <Text variant="caption" color={colors.muted} style={{ width: 32 }}>{currLabel}</Text>
+                        <View style={{ flex: 1, height: 8, backgroundColor: colors.surfaceTertiary, borderRadius: 4, overflow: "hidden" }}>
+                          <View style={{ height: "100%", backgroundColor: row.color, width: `${currPct * 100}%` }} />
+                        </View>
+                      </View>
+                    </View>
+                  </View>
+                );
+              })}
             </View>
           </Card>
 

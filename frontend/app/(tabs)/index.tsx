@@ -161,7 +161,7 @@ export default function Dashboard() {
               <View style={{ flex: 1 }}>
                 <Text variant="caption" color={colors.muted}>{greet()},</Text>
                 <Text variant="display" weight="semibold" style={{ marginTop: 2 }}>
-                  {settings.userName || "friend"}
+                  {settings.userName || "Sravs"}
                 </Text>
               </View>
               <Pressable
@@ -451,7 +451,7 @@ export default function Dashboard() {
       </SafeAreaView>
 
       <BottomModal visible={moodOpen} onClose={() => setMoodOpen(false)} title="Log mood">
-        <Text color={colors.muted} style={{ marginBottom: spacing.md }}>How would you rate today, {settings.userName}?</Text>
+        <Text color={colors.muted} style={{ marginBottom: spacing.md }}>How would you rate today, {settings.userName || "Sravs"}?</Text>
         <LikertSlider value={pendingMood} onChange={setPendingMood} labels={["😔", "😕", "😌", "🙂", "🥰"]} testID="mood-slider" />
         <Button title="Save" onPress={saveMood} style={{ marginTop: spacing.xl }} testID="mood-save-button" />
       </BottomModal>

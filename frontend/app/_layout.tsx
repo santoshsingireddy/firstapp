@@ -7,6 +7,7 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 import { useFonts } from "expo-font";
 
 import { useIconFonts } from "@/src/hooks/use-icon-fonts";
+import { useReminders } from "@/src/hooks/use-reminders";
 import { ThemeProvider, useTheme } from "@/src/theme";
 import { ToastProvider } from "@/src/components/ui";
 
@@ -16,6 +17,7 @@ SplashScreen.preventAutoHideAsync();
 
 function StackWithTheme() {
   const { colors } = useTheme();
+  useReminders();
   return (
     <Stack
       screenOptions={{

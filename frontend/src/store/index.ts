@@ -159,7 +159,7 @@ export type Settings = {
 };
 
 export const DEFAULT_SETTINGS: Settings = {
-  userName: 'friend',
+  userName: 'Sravs',
   notifyWater: true,
   notifySleep: true,
   notifyJournal: true,
