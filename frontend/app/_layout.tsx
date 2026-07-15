@@ -8,6 +8,7 @@ import { useFonts } from "expo-font";
 
 import { useIconFonts } from "@/src/hooks/use-icon-fonts";
 import { useReminders } from "@/src/hooks/use-reminders";
+import { useAutoSync } from "@/src/hooks/use-sync";
 import { ThemeProvider, useTheme } from "@/src/theme";
 import { ToastProvider } from "@/src/components/ui";
 
@@ -18,6 +19,7 @@ SplashScreen.preventAutoHideAsync();
 function StackWithTheme() {
   const { colors } = useTheme();
   useReminders();
+  useAutoSync();
   return (
     <Stack
       screenOptions={{

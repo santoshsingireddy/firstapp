@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from "react";
-import { ScrollView, View, Pressable, FlatList } from "react-native";
+import { View, Pressable, FlatList, Image } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 
@@ -7,6 +7,7 @@ import { useTheme, spacing, radius } from "@/src/theme";
 import { Text, Card, Button, Input, BottomModal, ScreenHeader, Chip, ChipRow, Screen, useToast } from "@/src/components/ui";
 import { usePersistent, KEYS, JournalEntry, uid, todayISO } from "@/src/store";
 import { REFLECTION_PROMPTS } from "@/src/data/content";
+import { pickImageAsBase64 } from "@/src/utils/pick-image";
 
 type Filter = "all" | "daily" | "gratitude" | "reflection";
 
@@ -24,6 +25,7 @@ export default function JournalScreen() {
   const [tags, setTags] = useState<string>("");
   const [moodBefore, setMoodBefore] = useState<number | undefined>();
   const [moodAfter, setMoodAfter] = useState<number | undefined>();
+  const [photo, setPhoto] = useState<string | undefined>();
 
   const filtered = useMemo(() => {
     const arr = [...entries].sort((a, b) => (a.date < b.date ? 1 : -1));
@@ -39,6 +41,7 @@ export default function JournalScreen() {
     setTags("");
     setMoodBefore(undefined);
     setMoodAfter(undefined);
+    setPhoto(undefined);
     setModalOpen(true);
   };
 
@@ -50,6 +53,7 @@ export default function JournalScreen() {
     setTags(e.tags.join(", "));
     setMoodBefore(e.moodBefore);
     setMoodAfter(e.moodAfter);
+    setPhoto(e.photo);
     setModalOpen(true);
   };
 
@@ -66,7 +70,7 @@ export default function JournalScreen() {
       setEntries((prev) =>
         prev.map((e) =>
           e.id === editingId
-            ? { ...e, title, body, type, tags: parsedTags, moodBefore, moodAfter }
+            ? { ...e, title, body, type, tags: parsedTags, moodBefore, moodAfter, photo }
             : e
         )
       );
@@ -81,6 +85,7 @@ export default function JournalScreen() {
         tags: parsedTags,
         moodBefore,
         moodAfter,
+        photo,
         createdAt: new Date().toISOString(),
       };
       setEntries((prev) => [entry, ...prev]);
@@ -162,6 +167,13 @@ export default function JournalScreen() {
                     {item.title}
                   </Text>
                 ) : null}
+                {item.photo ? (
+                  <Image
+                    source={{ uri: item.photo }}
+                    style={{ width: "100%", height: 180, borderRadius: radius.sm, marginTop: spacing.sm, backgroundColor: colors.surfaceTertiary }}
+                    resizeMode="cover"
+                  />
+                ) : null}
                 <Text style={{ marginTop: 6 }} numberOfLines={3} color={colors.onSurfaceTertiary}>
                   {item.body}
                 </Text>
@@ -210,6 +222,35 @@ export default function JournalScreen() {
             testID="journal-body-input"
           />
           <Input label="Tags (comma separated)" value={tags} onChangeText={setTags} placeholder="gratitude, calm, growth" testID="journal-tags-input" />
+
+          <View>
+            <Text variant="label" color={colors.onSurfaceTertiary}>Photo (optional)</Text>
+            {photo ? (
+              <View style={{ marginTop: 8, position: "relative" }}>
+                <Image source={{ uri: photo }} style={{ width: "100%", height: 180, borderRadius: radius.sm }} resizeMode="cover" />
+                <Pressable
+                  onPress={() => setPhoto(undefined)}
+                  testID="journal-photo-remove"
+                  style={{ position: "absolute", top: 8, right: 8, backgroundColor: "rgba(0,0,0,0.5)", width: 32, height: 32, borderRadius: 16, alignItems: "center", justifyContent: "center" }}
+                >
+                  <Ionicons name="close" size={18} color="#fff" />
+                </Pressable>
+              </View>
+            ) : (
+              <Button
+                title="+ Add photo"
+                variant="secondary"
+                size="sm"
+                style={{ alignSelf: "flex-start", marginTop: 6 }}
+                onPress={async () => {
+                  const b64 = await pickImageAsBase64();
+                  if (b64) setPhoto(b64);
+                }}
+                testID="journal-photo-pick"
+              />
+            )}
+          </View>
+
           <View>
             <Text variant="label" color={colors.onSurfaceTertiary}>Mood before</Text>
             <View style={{ flexDirection: "row", gap: 8, marginTop: 6 }}>

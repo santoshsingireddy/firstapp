@@ -1,13 +1,14 @@
 import React, { useEffect, useRef, useState } from "react";
-import { View, Pressable, ScrollView, Animated, Easing } from "react-native";
+import { View, Pressable, ScrollView, Animated, Easing, Image } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 
 import { useTheme, spacing, radius, fonts } from "@/src/theme";
-import { Text, Card, Button, Input, BottomModal, ScreenHeader, Screen, Chip, useToast } from "@/src/components/ui";
-import { affirmationOfTheDay, AFFIRMATIONS, RELAXATION_CHECKLIST } from "@/src/data/content";
+import { Text, Card, Button, Input, BottomModal, ScreenHeader, Screen, useToast } from "@/src/components/ui";
+import { AFFIRMATIONS, RELAXATION_CHECKLIST } from "@/src/data/content";
 import { usePersistent, KEYS, Memory, uid } from "@/src/store";
+import { pickImageAsBase64 } from "@/src/utils/pick-image";
 
 export default function SelfCareScreen() {
   const { colors } = useTheme();
@@ -23,6 +24,7 @@ export default function SelfCareScreen() {
   const [mTitle, setMTitle] = useState("");
   const [mNote, setMNote] = useState("");
   const [mDate, setMDate] = useState("");
+  const [mPhoto, setMPhoto] = useState<string | undefined>();
 
   const [playlistModal, setPlaylistModal] = useState(false);
   const [pTitle, setPTitle] = useState("");
@@ -68,9 +70,9 @@ export default function SelfCareScreen() {
 
   const saveMemory = () => {
     if (!mTitle.trim()) return toast.show("Give it a title");
-    setMemories((prev) => [{ id: uid(), title: mTitle.trim(), note: mNote || undefined, date: mDate || new Date().toISOString().slice(0, 10) }, ...prev]);
+    setMemories((prev) => [{ id: uid(), title: mTitle.trim(), note: mNote || undefined, photo: mPhoto, date: mDate || new Date().toISOString().slice(0, 10) }, ...prev]);
     setMemoryModal(false);
-    setMTitle(""); setMNote(""); setMDate("");
+    setMTitle(""); setMNote(""); setMDate(""); setMPhoto(undefined);
     toast.show("Memory saved ✿");
   };
 
@@ -202,6 +204,9 @@ export default function SelfCareScreen() {
               <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm, marginTop: spacing.md }}>
                 {memories.map((m) => (
                   <View key={m.id} style={{ width: "48%", padding: spacing.md, backgroundColor: colors.brandSecondary, borderRadius: radius.md }}>
+                    {m.photo ? (
+                      <Image source={{ uri: m.photo }} style={{ width: "100%", height: 90, borderRadius: radius.sm, marginBottom: spacing.sm }} resizeMode="cover" />
+                    ) : null}
                     <Text weight="semibold" color={colors.onBrandSecondary}>{m.title}</Text>
                     <Text variant="caption" color={colors.onBrandSecondary} style={{ marginTop: 2, opacity: 0.7 }}>{m.date}</Text>
                     {m.note ? <Text variant="caption" color={colors.onBrandSecondary} style={{ marginTop: 6 }}>{m.note}</Text> : null}
@@ -221,6 +226,33 @@ export default function SelfCareScreen() {
           <Input label="Title" value={mTitle} onChangeText={setMTitle} placeholder="Sunset walk with mom" testID="memory-title-input" />
           <Input label="Note (optional)" value={mNote} onChangeText={setMNote} multiline numberOfLines={3} style={{ minHeight: 90, textAlignVertical: "top", paddingTop: 10 }} testID="memory-note-input" />
           <Input label="Date (YYYY-MM-DD)" value={mDate} onChangeText={setMDate} placeholder={new Date().toISOString().slice(0, 10)} testID="memory-date-input" />
+          <View>
+            <Text variant="label" color={colors.onSurfaceTertiary}>Photo (optional)</Text>
+            {mPhoto ? (
+              <View style={{ marginTop: 8, position: "relative" }}>
+                <Image source={{ uri: mPhoto }} style={{ width: "100%", height: 160, borderRadius: radius.sm }} resizeMode="cover" />
+                <Pressable
+                  onPress={() => setMPhoto(undefined)}
+                  testID="memory-photo-remove"
+                  style={{ position: "absolute", top: 8, right: 8, backgroundColor: "rgba(0,0,0,0.5)", width: 32, height: 32, borderRadius: 16, alignItems: "center", justifyContent: "center" }}
+                >
+                  <Ionicons name="close" size={18} color="#fff" />
+                </Pressable>
+              </View>
+            ) : (
+              <Button
+                title="+ Add photo"
+                variant="secondary"
+                size="sm"
+                style={{ alignSelf: "flex-start", marginTop: 6 }}
+                onPress={async () => {
+                  const b64 = await pickImageAsBase64();
+                  if (b64) setMPhoto(b64);
+                }}
+                testID="memory-photo-pick"
+              />
+            )}
+          </View>
           <Button title="Save" onPress={saveMemory} testID="memory-save-button" />
         </View>
       </BottomModal>
