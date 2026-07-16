@@ -1,8 +1,9 @@
 // Web Push subscription helper. Registers a service worker at /sw.js and
-// subscribes to push using the backend VAPID public key.
+// subscribes to push using the backend VAPID public key. Requires auth.
 import { Platform } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { KEYS, Settings, DEFAULT_SETTINGS } from "../store";
+import { authFetch, AUTH_TOKEN_KEY } from "../ctx/auth";
 
 const API = process.env.EXPO_PUBLIC_BACKEND_URL || "";
 const PUSH_ENDPOINT_KEY = "sravsos:push-endpoint";
@@ -69,29 +70,22 @@ async function loadSettings(): Promise<Settings> {
   }
 }
 
-async function loadSyncId(): Promise<string | null> {
-  return await AsyncStorage.getItem("sravsos:sync-id");
-}
-
 function subscriptionToJSON(sub: any) {
   const j = sub.toJSON();
   return {
     endpoint: j.endpoint as string,
-    keys: {
-      p256dh: j.keys.p256dh as string,
-      auth: j.keys.auth as string,
-    },
+    keys: { p256dh: j.keys.p256dh as string, auth: j.keys.auth as string },
   };
 }
 
-/**
- * Full flow: request permission, register SW, subscribe, POST subscription
- * to backend with the current reminder toggles and timezone offset.
- */
+async function hasToken(): Promise<boolean> {
+  return !!(await AsyncStorage.getItem(AUTH_TOKEN_KEY));
+}
+
 export async function enableBackgroundPush(): Promise<{ ok: boolean; error?: string }> {
   if (!isBrowser()) return { ok: false, error: "not supported on this device" };
+  if (!(await hasToken())) return { ok: false, error: "please sign in first" };
 
-  // Permission
   const permission = await (window as any).Notification.requestPermission();
   if (permission !== "granted") return { ok: false, error: "permission " + permission };
 
@@ -115,7 +109,6 @@ export async function enableBackgroundPush(): Promise<{ ok: boolean; error?: str
 
   const json = subscriptionToJSON(sub);
   const settings = await loadSettings();
-  const syncId = await loadSyncId();
   const body = {
     endpoint: json.endpoint,
     keys: json.keys,
@@ -127,11 +120,9 @@ export async function enableBackgroundPush(): Promise<{ ok: boolean; error?: str
       notifyHabits: !!settings.notifyHabits,
     },
     timezone_offset_minutes: new Date().getTimezoneOffset(),
-    user_name: settings.userName || "Sravs",
-    sync_id: syncId,
   };
   try {
-    const res = await fetch(`${API}/api/push/subscribe`, {
+    const res = await authFetch(`${API}/api/push/subscribe`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
@@ -154,7 +145,7 @@ export async function disableBackgroundPush(): Promise<{ ok: boolean }> {
   } catch {}
   if (endpoint) {
     try {
-      await fetch(`${API}/api/push/unsubscribe`, {
+      await authFetch(`${API}/api/push/unsubscribe`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ endpoint }),
@@ -169,7 +160,7 @@ export async function sendServerTest(): Promise<{ ok: boolean; error?: string }>
   const endpoint = await AsyncStorage.getItem(PUSH_ENDPOINT_KEY);
   if (!endpoint) return { ok: false, error: "not subscribed" };
   try {
-    const res = await fetch(`${API}/api/push/test`, {
+    const res = await authFetch(`${API}/api/push/test`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ endpoint, title: "✿ Sravs", body: "Background delivery works." }),
@@ -181,22 +172,18 @@ export async function sendServerTest(): Promise<{ ok: boolean; error?: string }>
   }
 }
 
-/**
- * Re-push the current settings to the backend so scheduled reminders reflect
- * the latest toggles. Safe to call whenever settings change.
- */
 export async function syncPushPreferences(): Promise<void> {
   if (!isBrowser()) return;
+  if (!(await hasToken())) return;
   const endpoint = await AsyncStorage.getItem(PUSH_ENDPOINT_KEY);
   if (!endpoint) return;
   const settings = await loadSettings();
-  const syncId = await loadSyncId();
   try {
     const reg = await navigator.serviceWorker.getRegistration();
     const sub = await reg?.pushManager.getSubscription();
     if (!sub) return;
     const json = subscriptionToJSON(sub);
-    await fetch(`${API}/api/push/subscribe`, {
+    await authFetch(`${API}/api/push/subscribe`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -210,8 +197,6 @@ export async function syncPushPreferences(): Promise<void> {
           notifyHabits: !!settings.notifyHabits,
         },
         timezone_offset_minutes: new Date().getTimezoneOffset(),
-        user_name: settings.userName || "Sravs",
-        sync_id: syncId,
       }),
     });
   } catch {}

@@ -1,4 +1,4 @@
-import { Stack } from "expo-router";
+import { Stack, useRouter, useSegments } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import { useEffect } from "react";
 import { LogBox } from "react-native";
@@ -11,6 +11,7 @@ import { useReminders } from "@/src/hooks/use-reminders";
 import { useAutoSync } from "@/src/hooks/use-sync";
 import { ThemeProvider, useTheme } from "@/src/theme";
 import { ToastProvider } from "@/src/components/ui";
+import { AuthProvider, useAuth } from "@/src/ctx/auth";
 
 LogBox.ignoreAllLogs(true);
 
@@ -18,8 +19,23 @@ SplashScreen.preventAutoHideAsync();
 
 function StackWithTheme() {
   const { colors } = useTheme();
+  const { token, isLoading } = useAuth();
+  const router = useRouter();
+  const segments = useSegments();
+
   useReminders();
   useAutoSync();
+
+  useEffect(() => {
+    if (isLoading) return;
+    const inAuth = segments[0] === "auth";
+    if (!token && !inAuth) {
+      router.replace("/auth");
+    } else if (token && inAuth) {
+      router.replace("/(tabs)");
+    }
+  }, [token, isLoading, segments]);
+
   return (
     <Stack
       screenOptions={{
@@ -49,9 +65,11 @@ export default function RootLayout() {
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
         <ThemeProvider>
-          <ToastProvider>
-            <StackWithTheme />
-          </ToastProvider>
+          <AuthProvider>
+            <ToastProvider>
+              <StackWithTheme />
+            </ToastProvider>
+          </AuthProvider>
         </ThemeProvider>
       </SafeAreaProvider>
     </GestureHandlerRootView>

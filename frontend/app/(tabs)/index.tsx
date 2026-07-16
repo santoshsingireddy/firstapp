@@ -31,6 +31,7 @@ import {
   todayISO,
   uid,
 } from "@/src/store";
+import { useAuth } from "@/src/ctx/auth";
 
 function greet() {
   const h = new Date().getHours();
@@ -45,6 +46,7 @@ export default function Dashboard() {
   const { colors, isDark } = useTheme();
   const router = useRouter();
   const toast = useToast();
+  const { user } = useAuth();
 
   const [settings] = usePersistent<Settings>(KEYS.settings, DEFAULT_SETTINGS);
   const [tasks, setTasks] = usePersistent<Task[]>(KEYS.tasks, []);
@@ -161,7 +163,7 @@ export default function Dashboard() {
               <View style={{ flex: 1 }}>
                 <Text variant="caption" color={colors.muted}>{greet()},</Text>
                 <Text variant="display" weight="semibold" style={{ marginTop: 2 }}>
-                  {settings.userName || "Sravs"}
+                  {user?.name || settings.userName || "Sravs"}
                 </Text>
               </View>
               <Pressable
@@ -451,7 +453,7 @@ export default function Dashboard() {
       </SafeAreaView>
 
       <BottomModal visible={moodOpen} onClose={() => setMoodOpen(false)} title="Log mood">
-        <Text color={colors.muted} style={{ marginBottom: spacing.md }}>How would you rate today, {settings.userName || "Sravs"}?</Text>
+        <Text color={colors.muted} style={{ marginBottom: spacing.md }}>How would you rate today, {user?.name || settings.userName || "Sravs"}?</Text>
         <LikertSlider value={pendingMood} onChange={setPendingMood} labels={["😔", "😕", "😌", "🙂", "🥰"]} testID="mood-slider" />
         <Button title="Save" onPress={saveMood} style={{ marginTop: spacing.xl }} testID="mood-save-button" />
       </BottomModal>

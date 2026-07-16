@@ -1,0 +1,50 @@
+{
+  "summary": "Iteration 3 full-stack test PASSED. Backend: 19/19 pytest cases green in /app/backend/tests/test_auth_iteration3.py — POST /api/auth/register (happy path returns {access_token, token_type:'bearer', user{id,email,name,created_at}} with no password_hash leak; duplicate email → 400 'Email already registered'; short password (<8) → 400 'Password must be at least 8 characters'; default name derived from email local-part), POST /api/auth/login (valid creds return token; wrong password → 401; unknown email → 401), GET /api/auth/me (no token → 401, bad token → 401, valid Bearer returns user record). Authorization gate confirmed: /api/sync/push, /api/sync/pull, /api/push/subscribe, /api/push/unsubscribe, /api/push/test all return 401 without token; /api/push/public-key remains public and returns 87+ char VAPID key. Data isolation verified with two users A+B — A pushes distinctive payload {journal:[{note:'ONLY_A_KNOWS_<uuid>'}]}, A/pull returns exact payload, B/pull returns {data:null} — no cross-account leak. Frontend @ 390x844: fresh session hits '/' and redirects to '/auth'; auth screen exposes all testIDs (auth-tab-register, auth-tab-login, auth-name-input, auth-email-input, auth-password-input, auth-submit-button, auth-error-text). Successful register redirects to /(tabs) and home greets by chosen name ('Sravs UI', 'PullUser', 'SyncUser'). Start-fresh wipe verified: pre-seeded 'sravsos:journal' + 'sravsos:tasks' were removed after register, only sravsos:settings:theme, sravsos:settings:fontScale, sravsos:auth-token, sravsos:auth-user retained. Settings shows Account card ('SIGNED IN AS <name> <email>') with Sync now / Pull from cloud / Sign out buttons; clicking Sync now pushes a snapshot and Settings shows 'Last synced …' timestamp. Backend /api/sync/pull with the same Bearer token returns the pushed 'TEST_autosync_x' task under key 'sravsos:tasks' (verified via in-page fetch, status=200). Sign-out (settings-signout-button) clears localStorage and redirects to /auth; only settings:theme + settings:fontScale remain. Sign-in via login tab succeeds; wrong password shows 'Invalid email or password' via [data-testid=auth-error-text] and user stays on /auth. Session persists across reload (home still greets user name after full page reload). Regression: /, /(tabs)/journal, /(tabs)/wellness, /(tabs)/reading, /(tabs)/more, /analytics all render correctly (Analytics shows 'This week's reflections', 'Mood — last 7 days', 'Mood calendar' heatmap + WELLNESS/PRODUCTIVITY/HABIT/READING cards). No red screens, no page errors during full flow. Only console warning is React Native web's deprecated 'props.pointerEvents' — pre-existing, not blocking.",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {
+        "screen": "settings (light theme, Account card)",
+        "issues": [
+          "Outlined 'Pull from cloud' and 'Sign out' buttons on the pink brandSecondary Account card have low text contrast against the pink background; only 'Sync now' (filled) reads cleanly. Consider using filled/dark-outline variants or bumping outline color for accessibility."
+        ]
+      }
+    ],
+    "react_native_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_auth_iteration3.py",
+    "/app/test_reports/pytest/pytest_results.xml"
+  ],
+  "action_items": [
+    "(Optional/low-priority) Improve contrast of the outlined 'Pull from cloud' + 'Sign out' buttons inside the pink Account card in settings.tsx — currently readable but low-contrast in light theme."
+  ],
+  "critical_code_review_comments": [
+    "server.py auth flow is clean: bcrypt(rounds=12) via passlib, JWT HS256 with 30-day expiry, decode returns None on any PyJWTError, get_current_user projects out password_hash + _id.",
+    "TokenResponse.user is Dict[str,Any] so no ObjectId serialization risk; register/login/me all build user_public dicts without _id or password_hash — good.",
+    "Duplicate-email guard is checked at app level AND enforced by db.users unique index on email created at startup — belt-and-suspenders.",
+    "Per-user isolation on sync_snapshots is enforced by unique index on user_id (upsert by user_id filter) — cross-account access is impossible via API surface. Verified in TestDataIsolation.",
+    "auth.tsx bootstrap validates cached token against /api/auth/me and falls back to cached user on network error (offline-friendly). wipeUserData() correctly keeps only theme/fontScale + auth keys under the 'sravsos:' namespace.",
+    "_layout.tsx has an auth-guard effect that redirects no-token→/auth and has-token+/auth→/(tabs). AuthProvider is mounted above ToastProvider so useToast is safe inside auth screen.",
+    "Router segments effect depends on [token, isLoading, segments] — segments is an array, so React's identity check will re-run on every render; not incorrect but a JSON.stringify(segments) or segments[0] dep would be tidier."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_auth_iteration3.py (new)",
+    "/app/test_reports/iteration_3.json (new)",
+    "/app/test_reports/pytest/pytest_results.xml (overwritten)"
+  ],
+  "success_rate": {
+    "backend": "100% (19/19)",
+    "frontend": "100% (all requested flows: register/login/me, /auth redirect, start-fresh wipe, autosync push+pull, settings Account card, sign-out clears + redirects, bad-login error, session persistence across reload, tab + analytics regression)"
+  },
+  "seed_data_creation": "Ephemeral test users prefixed with TEST_reg_/TEST_dup_/TEST_short_/TEST_noname_/TEST_login_/TEST_me_/TEST_gate_/TEST_empty_/TEST_iso_a_/TEST_iso_b_/TEST_ui_/TEST_sync_/TEST_pull_ in db.users + one sync_snapshot per user in db.sync_snapshots. All harmless — no cleanup done since users are stateless test fixtures with random UUID emails.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Preview URL: https://sravs-companion.preview.emergentagent.com — backend env var is EXPO_PUBLIC_BACKEND_URL (not EXPO_BACKEND_URL). Auth uses JWT HS256, JWT_SECRET in /app/backend/.env, 30-day expiry, bcrypt rounds=12. To hit protected endpoints from an external tool, use Authorization: Bearer <token> and User-Agent must look like a browser (raw urllib returned 403 through the ingress in one attempt; requests + a real UA works fine, as does an in-page fetch). Frontend testIDs: auth-tab-register, auth-tab-login, auth-name-input, auth-email-input, auth-password-input, auth-submit-button, auth-error-text, settings-signout-button; 'Sync now' / 'Pull from cloud' are text-matched (no dedicated testIDs). wipeUserData() keeps only sravsos:settings:theme + sravsos:settings:fontScale + auth token/user keys — do NOT expect journal/tasks to survive across register/login. The auto-sync tick is 30-35s; for faster verification, click 'Sync now' in Settings which triggers the same push path. Regression suite: /, /(tabs)/{journal,wellness,reading,more}, /analytics all render; Analytics still shows 'This week's reflections' + Mood 7-day + Mood 12-week heatmap.",
+  "rca_of_issue": "N/A — no bugs found."
+}

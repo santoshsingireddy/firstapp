@@ -1,12 +1,11 @@
-// Cloud sync via a backend snapshot per sync_id (last-write-wins).
+// Cloud sync — per-account snapshot (last-write-wins). Requires auth.
 import { useEffect, useRef } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { KEYS } from "../store";
+import { authFetch, AUTH_TOKEN_KEY } from "../ctx/auth";
 
 const API = process.env.EXPO_PUBLIC_BACKEND_URL || "";
 
-const SYNC_ID_KEY = "sravsos:sync-id";
-const SYNC_ENABLED_KEY = "sravsos:sync-enabled";
 const SYNC_LAST_PUSH_HASH = "sravsos:sync-last-hash";
 const SYNC_LAST_AT = "sravsos:sync-last-at";
 
@@ -16,35 +15,6 @@ export const ALL_KEYS = Object.values(KEYS).concat([
   "sravsos:reminders-last",
 ]);
 
-function randSyncId(): string {
-  // 12-char urlsafe
-  const chars = "abcdefghjkmnpqrstuvwxyz23456789";
-  let s = "";
-  for (let i = 0; i < 12; i++) s += chars[Math.floor(Math.random() * chars.length)];
-  return s;
-}
-
-export async function getSyncId(): Promise<string | null> {
-  return await AsyncStorage.getItem(SYNC_ID_KEY);
-}
-export async function setSyncId(id: string) {
-  await AsyncStorage.setItem(SYNC_ID_KEY, id);
-}
-export async function ensureSyncId(): Promise<string> {
-  let id = await AsyncStorage.getItem(SYNC_ID_KEY);
-  if (!id) {
-    id = randSyncId();
-    await AsyncStorage.setItem(SYNC_ID_KEY, id);
-  }
-  return id;
-}
-export async function isSyncEnabled(): Promise<boolean> {
-  const v = await AsyncStorage.getItem(SYNC_ENABLED_KEY);
-  return v === "1";
-}
-export async function setSyncEnabled(enabled: boolean) {
-  await AsyncStorage.setItem(SYNC_ENABLED_KEY, enabled ? "1" : "0");
-}
 export async function getLastSyncAt(): Promise<string | null> {
   return AsyncStorage.getItem(SYNC_LAST_AT);
 }
@@ -76,21 +46,23 @@ function stableStringify(obj: any): string {
 }
 
 async function shortHash(s: string): Promise<string> {
-  // simple 32-bit hash — good enough for change detection
   let h = 0;
   for (let i = 0; i < s.length; i++) h = ((h << 5) - h + s.charCodeAt(i)) | 0;
   return String(h);
 }
 
+async function hasToken(): Promise<boolean> {
+  return !!(await AsyncStorage.getItem(AUTH_TOKEN_KEY));
+}
+
 export async function pushNow(): Promise<{ ok: boolean; error?: string; updated_at?: string }> {
-  const id = await getSyncId();
-  if (!id) return { ok: false, error: "no sync id" };
+  if (!(await hasToken())) return { ok: false, error: "not signed in" };
   const data = await dumpAll();
   try {
-    const res = await fetch(`${API}/api/sync/push`, {
+    const res = await authFetch(`${API}/api/sync/push`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ sync_id: id, data }),
+      body: JSON.stringify({ data }),
     });
     if (!res.ok) return { ok: false, error: `HTTP ${res.status}` };
     const body = await res.json();
@@ -104,10 +76,9 @@ export async function pushNow(): Promise<{ ok: boolean; error?: string; updated_
 }
 
 export async function pullNow(): Promise<{ ok: boolean; error?: string; restored?: boolean }> {
-  const id = await getSyncId();
-  if (!id) return { ok: false, error: "no sync id" };
+  if (!(await hasToken())) return { ok: false, error: "not signed in" };
   try {
-    const res = await fetch(`${API}/api/sync/pull?sync_id=${encodeURIComponent(id)}`);
+    const res = await authFetch(`${API}/api/sync/pull`);
     if (!res.ok) return { ok: false, error: `HTTP ${res.status}` };
     const body = await res.json();
     if (!body.data) return { ok: true, restored: false };
@@ -119,26 +90,24 @@ export async function pullNow(): Promise<{ ok: boolean; error?: string; restored
   }
 }
 
-// Background auto-sync: every 30s check for local changes and push.
+// Background auto-sync: pulls on first tick when signed in, then pushes on change every 30s.
 export function useAutoSync() {
   const running = useRef(false);
+  const didInitialPull = useRef(false);
+
   useEffect(() => {
     let cancelled = false;
-    let didInitialPull = false;
 
     const tick = async () => {
       if (cancelled || running.current) return;
-      const enabled = await isSyncEnabled();
-      if (!enabled) return;
+      if (!(await hasToken())) return;
       running.current = true;
       try {
-        if (!didInitialPull) {
-          didInitialPull = true;
+        if (!didInitialPull.current) {
+          didInitialPull.current = true;
           const r = await pullNow();
-          // Give the app a beat to render restored data; don't push right away.
           if (r.ok) return;
         }
-        // Check hash for change
         const data = await dumpAll();
         const hash = await shortHash(stableStringify(data));
         const prev = await AsyncStorage.getItem(SYNC_LAST_PUSH_HASH);
@@ -150,7 +119,7 @@ export function useAutoSync() {
       }
     };
 
-    const first = setTimeout(tick, 2000);
+    const first = setTimeout(tick, 2500);
     const interval = setInterval(tick, 30_000);
     return () => {
       cancelled = true;
@@ -158,4 +127,9 @@ export function useAutoSync() {
       clearInterval(interval);
     };
   }, []);
+}
+
+// Called on logout to allow next login to re-pull cleanly.
+export async function resetSyncState() {
+  await AsyncStorage.multiRemove([SYNC_LAST_PUSH_HASH, SYNC_LAST_AT]);
 }

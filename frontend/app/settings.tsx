@@ -8,16 +8,7 @@ import { useTheme, spacing, radius } from "@/src/theme";
 import { Text, Card, Button, Input, ScreenHeader, Chip, Screen, useToast } from "@/src/components/ui";
 import { usePersistent, KEYS, Settings, DEFAULT_SETTINGS } from "@/src/store";
 import { requestNotificationPermission, fireLocalNotification } from "@/src/hooks/use-reminders";
-import {
-  ensureSyncId,
-  getSyncId,
-  setSyncId,
-  isSyncEnabled,
-  setSyncEnabled,
-  pullNow,
-  pushNow,
-  getLastSyncAt,
-} from "@/src/hooks/use-sync";
+import { pullNow, pushNow, getLastSyncAt, resetSyncState } from "@/src/hooks/use-sync";
 import {
   enableBackgroundPush,
   disableBackgroundPush,
@@ -25,28 +16,24 @@ import {
   isPushSubscribed,
   syncPushPreferences,
 } from "@/src/hooks/use-push";
+import { useAuth } from "@/src/ctx/auth";
 
 export default function SettingsScreen() {
   const { colors, mode, setMode, fontScale, setFontScale } = useTheme();
   const router = useRouter();
   const toast = useToast();
+  const { user, logout } = useAuth();
 
   const [settings, setSettings] = usePersistent<Settings>(KEYS.settings, DEFAULT_SETTINGS);
-  const [name, setName] = useState(settings.userName);
+  const [name, setName] = useState(user?.name || settings.userName);
   const [waterGoal, setWaterGoal] = useState(String(settings.waterGoal));
   const [readingGoal, setReadingGoal] = useState(String(settings.readingGoalYear));
 
-  const [syncOn, setSyncOn] = useState(false);
-  const [syncId, setSyncIdState] = useState<string | null>(null);
-  const [linkInput, setLinkInput] = useState("");
   const [lastSync, setLastSync] = useState<string | null>(null);
-
   const [bgPushOn, setBgPushOn] = useState(false);
 
   useEffect(() => {
     (async () => {
-      setSyncOn(await isSyncEnabled());
-      setSyncIdState(await getSyncId());
       setLastSync(await getLastSyncAt());
       setBgPushOn(await isPushSubscribed());
     })();
@@ -60,7 +47,6 @@ export default function SettingsScreen() {
       readingGoalYear: parseInt(readingGoal, 10) || 12,
     });
     toast.show("Saved ✿");
-    // Push preferences to backend so notifications personalize
     syncPushPreferences();
   };
 
@@ -93,46 +79,6 @@ export default function SettingsScreen() {
     }
   };
 
-  const wipeData = async () => {
-    for (const k of Object.values(KEYS)) await AsyncStorage.removeItem(k);
-    toast.show("All data cleared");
-    setTimeout(() => router.replace("/"), 500);
-  };
-
-  const enableSync = async () => {
-    const id = await ensureSyncId();
-    setSyncIdState(id);
-    await setSyncEnabled(true);
-    setSyncOn(true);
-    toast.show("Cloud sync on ✿");
-    const r = await pushNow();
-    if (r.ok) setLastSync(r.updated_at || new Date().toISOString());
-  };
-
-  const disableSync = async () => {
-    await setSyncEnabled(false);
-    setSyncOn(false);
-    toast.show("Cloud sync paused");
-  };
-
-  const linkDevice = async () => {
-    const v = linkInput.trim().toLowerCase();
-    if (v.length < 6) return toast.show("Enter a valid code");
-    await setSyncId(v);
-    setSyncIdState(v);
-    await setSyncEnabled(true);
-    setSyncOn(true);
-    const r = await pullNow();
-    if (r.ok) {
-      setLastSync(new Date().toISOString());
-      toast.show(r.restored ? "Restored from cloud ✿" : "Linked — no data yet");
-      setTimeout(() => router.replace("/"), 500);
-    } else {
-      toast.show(r.error || "Could not link");
-    }
-    setLinkInput("");
-  };
-
   const syncNow = async () => {
     toast.show("Syncing…");
     const p = await pushNow();
@@ -144,16 +90,10 @@ export default function SettingsScreen() {
     }
   };
 
-  const copySyncId = async () => {
-    if (!syncId) return;
-    if (Platform.OS === "web" && typeof navigator !== "undefined" && (navigator as any).clipboard) {
-      try {
-        await (navigator as any).clipboard.writeText(syncId);
-        toast.show("Copied ✿");
-        return;
-      } catch {}
-    }
-    toast.show(syncId);
+  const signOut = async () => {
+    await resetSyncState();
+    await logout();
+    toast.show("Signed out");
   };
 
   return (
@@ -161,11 +101,38 @@ export default function SettingsScreen() {
       <SafeAreaView edges={["top"]} style={{ flex: 1 }}>
         <ScreenHeader title="Settings" subtitle="Make it yours." onBack={() => router.back()} />
         <ScrollView contentContainerStyle={{ padding: spacing.lg, paddingBottom: 120, gap: spacing.lg }}>
+          {/* Account */}
+          <Card padding="lg" variant="brandSecondary" style={{ borderColor: "transparent" }}>
+            <Text variant="caption" color={colors.onBrandSecondary} weight="semibold">SIGNED IN AS</Text>
+            <Text variant="heading" weight="semibold" color={colors.onBrandSecondary} style={{ marginTop: 4 }}>
+              {user?.name || "Sravs"}
+            </Text>
+            <Text variant="caption" color={colors.onBrandSecondary} style={{ marginTop: 2, opacity: 0.75 }}>
+              {user?.email}
+            </Text>
+            <View style={{ flexDirection: "row", gap: spacing.sm, marginTop: spacing.md, flexWrap: "wrap" }}>
+              <Button title="Sync now" size="sm" variant="secondary" onPress={syncNow} testID="settings-sync-now-button" />
+              <Button title="Pull from cloud" size="sm" variant="ghost" onPress={async () => {
+                const r = await pullNow();
+                if (r.ok) {
+                  toast.show(r.restored ? "Restored ✿" : "Nothing to pull");
+                  if (r.restored) setTimeout(() => router.replace("/"), 500);
+                } else toast.show(r.error || "Failed");
+              }} testID="settings-sync-pull-button" />
+              <Button title="Sign out" size="sm" variant="ghost" onPress={signOut} testID="settings-signout-button" />
+            </View>
+            {lastSync ? (
+              <Text variant="caption" color={colors.onBrandSecondary} style={{ marginTop: spacing.md, opacity: 0.7 }}>
+                Last synced {new Date(lastSync).toLocaleString()}
+              </Text>
+            ) : null}
+          </Card>
+
           {/* Profile */}
           <Card padding="lg">
             <Text variant="heading" weight="semibold">Profile</Text>
             <View style={{ marginTop: spacing.md, gap: spacing.md }}>
-              <Input label="Your name" value={name} onChangeText={setName} testID="settings-name-input" />
+              <Input label="Display name" value={name} onChangeText={setName} testID="settings-name-input" />
               <View style={{ flexDirection: "row", gap: spacing.md }}>
                 <View style={{ flex: 1 }}>
                   <Input label="Daily water goal (glasses)" value={waterGoal} onChangeText={setWaterGoal} keyboardType="numeric" testID="settings-watergoal-input" />
@@ -176,57 +143,6 @@ export default function SettingsScreen() {
               </View>
               <Button title="Save profile" onPress={saveProfile} testID="settings-save-profile-button" />
             </View>
-          </Card>
-
-          {/* Cloud sync */}
-          <Card padding="lg">
-            <Text variant="heading" weight="semibold">Cloud sync</Text>
-            <Text variant="caption" color={colors.muted} style={{ marginTop: 2, marginBottom: spacing.md }}>
-              Same data on your phone & laptop. Uses a short private code — anyone with it can restore your data.
-            </Text>
-            {!syncOn ? (
-              <View style={{ gap: spacing.md }}>
-                <Button title="Enable cloud sync" onPress={enableSync} testID="settings-sync-enable-button" />
-                <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
-                  <View style={{ flex: 1, height: 1, backgroundColor: colors.divider }} />
-                  <Text variant="caption" color={colors.muted}>OR</Text>
-                  <View style={{ flex: 1, height: 1, backgroundColor: colors.divider }} />
-                </View>
-                <Text variant="caption" color={colors.muted}>Have a code from another device?</Text>
-                <View style={{ flexDirection: "row", gap: spacing.sm }}>
-                  <View style={{ flex: 1 }}>
-                    <Input value={linkInput} onChangeText={setLinkInput} placeholder="paste sync code" autoCapitalize="none" testID="settings-sync-link-input" />
-                  </View>
-                  <Button title="Link" size="md" variant="secondary" onPress={linkDevice} testID="settings-sync-link-button" />
-                </View>
-              </View>
-            ) : (
-              <View style={{ gap: spacing.md }}>
-                <View style={{ padding: spacing.md, backgroundColor: colors.surfaceTertiary, borderRadius: radius.sm }}>
-                  <Text variant="caption" color={colors.muted}>YOUR SYNC CODE</Text>
-                  <Pressable onPress={copySyncId} testID="settings-sync-code-copy" style={{ marginTop: 4 }}>
-                    <Text variant="heading" weight="bold" style={{ letterSpacing: 2 }}>
-                      {syncId ?? "…"}
-                    </Text>
-                  </Pressable>
-                  <Text variant="caption" color={colors.muted} style={{ marginTop: 6 }}>Tap to copy · paste on your other device.</Text>
-                </View>
-                {lastSync ? (
-                  <Text variant="caption" color={colors.muted}>Last synced {new Date(lastSync).toLocaleString()}</Text>
-                ) : null}
-                <View style={{ flexDirection: "row", gap: spacing.sm, flexWrap: "wrap" }}>
-                  <Button title="Sync now" size="sm" onPress={syncNow} testID="settings-sync-now-button" />
-                  <Button title="Pull from cloud" size="sm" variant="secondary" onPress={async () => {
-                    const r = await pullNow();
-                    if (r.ok) {
-                      toast.show(r.restored ? "Restored ✿" : "Nothing to pull");
-                      if (r.restored) setTimeout(() => router.replace("/"), 500);
-                    } else toast.show(r.error || "Failed");
-                  }} testID="settings-sync-pull-button" />
-                  <Button title="Turn off" size="sm" variant="ghost" onPress={disableSync} testID="settings-sync-disable-button" />
-                </View>
-              </View>
-            )}
           </Card>
 
           {/* Theme */}
@@ -273,18 +189,14 @@ export default function SettingsScreen() {
 
             <Text variant="label" weight="semibold" style={{ marginTop: 4 }}>Background push (works when tab is closed)</Text>
             <Text variant="caption" color={colors.muted} style={{ marginTop: 2, marginBottom: spacing.md }}>
-              Uses a service worker on this device. For best results on mobile, install this app from your browser's "Add to Home Screen".
+              Delivered from our server. For best results on mobile, install this app from your browser's "Add to Home Screen".
             </Text>
             <View style={{ flexDirection: "row", gap: spacing.sm, marginBottom: spacing.md, flexWrap: "wrap" }}>
               {!bgPushOn ? (
                 <Button title="Enable background push" size="sm" onPress={async () => {
                   const r = await enableBackgroundPush();
-                  if (r.ok) {
-                    setBgPushOn(true);
-                    toast.show("Background push on ✿");
-                  } else {
-                    toast.show(r.error || "Could not enable");
-                  }
+                  if (r.ok) { setBgPushOn(true); toast.show("Background push on ✿"); }
+                  else toast.show(r.error || "Could not enable");
                 }} testID="settings-bgpush-enable-button" />
               ) : (
                 <>
@@ -312,10 +224,7 @@ export default function SettingsScreen() {
                 key={it.key}
                 onPress={() => toggleReminder(it.key as keyof Settings)}
                 testID={`settings-notify-${it.key}`}
-                style={{
-                  flexDirection: "row", justifyContent: "space-between", alignItems: "center",
-                  paddingVertical: 10,
-                }}
+                style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingVertical: 10 }}
               >
                 <Text>{it.label}</Text>
                 <View
@@ -342,8 +251,10 @@ export default function SettingsScreen() {
             <Text variant="heading" weight="semibold">Data</Text>
             <View style={{ marginTop: spacing.md, gap: spacing.sm }}>
               <Button title="Export data (backup)" variant="secondary" onPress={exportData} testID="settings-export-button" />
-              <Button title="Clear all data" variant="ghost" onPress={wipeData} testID="settings-clear-button" />
             </View>
+            <Text variant="caption" color={colors.muted} style={{ marginTop: spacing.md }}>
+              Your data lives privately under your account and syncs automatically.
+            </Text>
           </Card>
 
           <Text variant="caption" color={colors.muted} center>Sravs · Made with softness ✿</Text>
