@@ -112,14 +112,14 @@ export default function SettingsScreen() {
             </Text>
             <View style={{ flexDirection: "row", gap: spacing.sm, marginTop: spacing.md, flexWrap: "wrap" }}>
               <Button title="Sync now" size="sm" variant="secondary" onPress={syncNow} testID="settings-sync-now-button" />
-              <Button title="Pull from cloud" size="sm" variant="ghost" onPress={async () => {
+              <Button title="Pull from cloud" size="sm" variant="secondary" onPress={async () => {
                 const r = await pullNow();
                 if (r.ok) {
                   toast.show(r.restored ? "Restored ✿" : "Nothing to pull");
                   if (r.restored) setTimeout(() => router.replace("/"), 500);
                 } else toast.show(r.error || "Failed");
               }} testID="settings-sync-pull-button" />
-              <Button title="Sign out" size="sm" variant="ghost" onPress={signOut} testID="settings-signout-button" />
+              <Button title="Sign out" size="sm" variant="secondary" onPress={signOut} testID="settings-signout-button" />
             </View>
             {lastSync ? (
               <Text variant="caption" color={colors.onBrandSecondary} style={{ marginTop: spacing.md, opacity: 0.7 }}>
